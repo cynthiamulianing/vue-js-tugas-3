@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+<meta charset="UTF-8">
+<title>SITTA — Sistem Pemesanan Bahan Ajar</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+
+<style>
+  body{margin:0;background:#eef4fa;font-family:'Segoe UI',sans-serif;}
+  .container{padding:20px 60px;}
+  .topbar{background:#0e387d;color:white;text-align:center;padding:20px;}
+  .nav-tabs{display:flex;gap:30px;justify-content:center;background:white;padding:10px 20px;}
+  .nav-tabs div{cursor:pointer}
+  .nav-tabs .active{background:#0e387d;color:white;padding:6px 10px;border-radius:8px;}
+
+  table{width:100%;border-collapse:collapse;margin-top:15px;font-size:14px;}
+  th,td{border:1px solid #ddd;padding:8px;}
+  th{background:#f7f7f7;}
+
+  .filter-container{display:flex;gap:10px;margin-bottom:10px;flex-wrap:wrap;}
+  select,input{padding:6px;}
+  .btn-primary{background:#0e387d;color:white;border:none;padding:6px 10px;cursor:pointer;border-radius:4px;}
+  .edit{background:#2980b9;color:white;padding:4px 7px;border:none;}
+  .delete{background:#e74c3c;color:white;padding:4px 7px;border:none;}
+
+  td.aman{color:green;font-weight:bold;}
+  td.menipis{color:#e67e22;font-weight:bold;}
+  td.kosong{color:red;font-weight:bold;}
+
+  /* MODAL */
+  .modal-bg{
+    position:fixed;top:0;left:0;width:100%;height:100%;
+    background:#0005;display:flex;align-items:center;justify-content:center;
+  }
+  .modal-box{
+    background:white;width:420px;padding:20px;border-radius:10px;
+    max-height:85vh;overflow:auto;
+  }
+  .modal-box input,select,textarea{
+    width:100%;padding:6px;margin-bottom:10px;
+    border:1px solid #ccc;border-radius:4px;
+  }
+</style>
+</head>
+
+<body>
+
+<div id="app">
+  <!-- HEADER -->
+  <div class="topbar"><h1>Sistem Pemesanan Bahan Ajar</h1></div>
+
+  <!-- NAV -->
+  <div class="nav-tabs">
+    <div :class="{active:tab==='stok'}" @click="tab='stok'">Stok</div>
+    <div :class="{active:tab==='tracking'}" @click="tab='tracking'">Tracking</div>
+    <div :class="{active:tab==='order'}" @click="tab='order'">Order</div>
+  </div>
+
+  <div class="container">
+
+    <!-- TAB STOK -->
+    <stock-table v-if="tab==='stok'"
+      :upbjj-list="upbjjList"
+      :kategori-list="kategoriList"
+      :data="stokData"
+      @update="saveLocal">
+    </stock-table>
+
+    <!-- TAB TRACKING -->
+    <tracking-do v-if="tab==='tracking'" :data="trackingData"></tracking-do>
+
+    <!-- TAB ORDER -->
+    <order-form v-if="tab==='order'"></order-form>
+
+  </div>
+
+</div>
+
+<script>
+/* ====================================================
+   COMPONENT TRACKING
+==================================================== */
+const TrackingDO = {
+  props:["data"],
+  data(){
+    return{
+      nomorDO:"",
+      result:null,
+      notFound:false
+    }
+  },
+  methods:{
+    cari(){
+      this.notFound=false;
+      this.result=null;
+      const nomor=this.nomorDO.trim();
+
+      if(!nomor){
+        Swal.fire("Perhatian","Masukkan nomor DO terlebih dahulu","info");
+        return;
+      }
+
+      // format penyimpanan: data = array objek => {do: "...", info: {...}}
+      const found=this.data.find(x=>x.do===nomor);
+      if(found){
+        this.result=found.info;
+        return;
+      }
+      this.notFound=true;
+    }
+  },
+
+  template:`
+  <div>
+    <h2>Tracking Pengiriman Bahan Ajar</h2>
+
+    <div style="display:flex; gap:10px; margin-bottom:15px;">
+      <input v-model="nomorDO" placeholder="Masukkan Nomor DO">
+      <button class="btn-primary" @click="cari">Cari</button>
+    </div>
+
+    <div v-if="notFound" style="color:red;">Nomor DO tidak ditemukan.</div>
+
+    <div v-if="result">
+      <h3>Detail Pengiriman</h3>
+      <table>
+        <tr><th>NIM</th><td>{{result.nim}}</td></tr>
+        <tr><th>Nama</th><td>{{result.nama}}</td></tr>
+        <tr><th>Status</th><td>{{result.status}}</td></tr>
+        <tr><th>Ekspedisi</th><td>{{result.ekspedisi}}</td></tr>
+        <tr><th>Tanggal Kirim</th><td>{{result.tanggalKirim}}</td></tr>
+        <tr><th>Paket</th><td>{{result.paket}}</td></tr>
+        <tr><th>Total</th><td>{{result.total}}</td></tr>
+      </table>
+
+      <h3 style="margin-top:20px;">Riwayat Perjalanan</h3>
+      <table>
+        <thead>
+          <tr><th>Waktu</th><th>Keterangan</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="(p,i) in result.perjalanan" :key="i">
+            <td>{{p.waktu}}</td>
+            <td>{{p.keterangan}}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>`
+}
+
+// COMPONENT STOCK (CRUD) 
+const StockTable = {
+  props: ["data", "upbjjList", "kategoriList"],
+  emits: ["update"],
+  data() {
+    return {
+      selectedUpbjj: "",
+      selectedKategori: "",
+      sortBy: "",
+      isSafety: false,
+
+      showForm: false,
+      mode: "add",
+      editIndex: null,
+      form: {
+        kode: "",
+        judul: "",
+        kategori: "",
+        upbjj: "",
+        lokasiRak: "",
+        harga: 0,
+        qty: 0,
+        safety: 0,
+        catatanHTML: ""
+      }
+    };
+  },
+
+  computed: {
+    kategoriListFiltered() {
+      if (!this.selectedUpbjj) return this.kategoriList;
+      return [...new Set(this.data
+        .filter(x => x.upbjj === this.selectedUpbjj)
+        .map(x => x.kategori))];
+    },
+    filteredData() {
+      let hasil = [...this.data];
+      if (this.selectedUpbjj) hasil = hasil.filter(x => x.upbjj === this.selectedUpbjj);
+      if (this.selectedKategori) hasil = hasil.filter(x => x.kategori === this.selectedKategori);
+      if (this.isSafety) hasil = hasil.filter(x => x.qty <= x.safety);
+      if (this.sortBy) hasil.sort((a, b) => a[this.sortBy] > b[this.sortBy] ? 1 : -1);
+      return hasil;
+    }
+  },
+
+  methods: {
+    resetFilter() {
+      this.selectedUpbjj = "";
+      this.selectedKategori = "";
+      this.sortBy = "";
+      this.isSafety = false;
+    },
+    statusText(x) {
+      if (x.qty === 0) return "Kosong";
+      if (x.qty <= x.safety) return "Menipis";
+      return "Aman";
+    },
+    statusClass(x) {
+      if (x.qty === 0) return "kosong";
+      if (x.qty <= x.safety) return "menipis";
+      return "aman";
+    },
+    addNew() {
+      this.mode = "add";
+      this.editIndex = null;
+      this.form = {
+        kode: "",
+        judul: "",
+        kategori: "",
+        upbjj: "",
+        lokasiRak: "",
+        harga: 0,
+        qty: 0,
+        safety: 0,
+        catatanHTML: ""
+      };
+      this.showForm = true;
+    },
+    editItem(item) {
+      this.mode = "edit";
+      this.editIndex = this.data.findIndex(v => v.kode === item.kode);
+      this.form = structuredClone(item);
+      this.showForm = true;
+    },
+    saveItem() {
+      if (!this.form.kode || !this.form.judul) {
+        Swal.fire("Lengkapi Data!", "Kode dan Judul wajib.", "warning");
+        return;
+      }
+
+      const clone = structuredClone(this.form);
+      if (this.mode === "add") {
+        this.data.push(clone);
+      } else {
+        this.data.splice(this.editIndex, 1, clone);
+      }
+
+      localStorage.setItem("stokBA", JSON.stringify(this.data));
+      this.$emit("update", this.data);
+      this.showForm = false;
+    },
+    deleteItem(item) {
+      const idx = this.data.findIndex(v => v.kode === item.kode);
+      if (idx === -1) return;
+
+      Swal.fire({
+        icon: "warning",
+        title: "Hapus data?",
+        text: `${item.kode} — ${item.judul}`,
+        showCancelButton: true
+      }).then(res => {
+        if (res.isConfirmed) {
+          this.data.splice(idx, 1);
+          localStorage.setItem("stokBA", JSON.stringify(this.data));
+          this.$emit("update", this.data);
+        }
+      });
+    }
+  },
+
+  template: `
+  <div>
+    <h2>Informasi Stok Bahan Ajar</h2>
+
+    <div style="text-align:right;margin-bottom:10px;">
+      <button class="btn-primary" @click="addNew">+ Tambah Buku</button>
+    </div>
+
+    <!-- Filter -->
+    <div class="filter-container">
+      <select v-model="selectedUpbjj">
+        <option value="">Pilih UPBJJ</option>
+        <option v-for="u in upbjjList" :key="u">{{u}}</option>
+      </select>
+
+      <select v-model="selectedKategori">
+        <option value="">Semua Kategori</option>
+        <option v-for="k in kategoriListFiltered" :key="k">{{k}}</option>
+      </select>
+
+      <select v-model="sortBy">
+        <option value="">Sortir</option>
+        <option value="judul">Judul</option>
+        <option value="qty">Jumlah</option>
+        <option value="harga">Harga</option>
+      </select>
+
+      <label>
+        <input type="checkbox" v-model="isSafety"> Stok Menipis/Kosong
+      </label>
+
+      <button class="btn-primary" @click="resetFilter">Reset</button>
+    </div>
+
+    <!-- Table -->
+    <table>
+      <thead>
+        <tr>
+          <th>Kode</th>
+          <th>Judul</th>
+          <th>Kategori</th>
+          <th>UPBJJ</th>
+          <th>Lokasi Rak</th>
+          <th>Harga</th>
+          <th>Qty</th>
+          <th>Safety</th>
+          <th>Status</th>
+          <th>Catatan</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="item in filteredData" :key="item.kode">
+          <td>{{item.kode}}</td>
+          <td>{{item.judul}}</td>
+          <td>{{item.kategori}}</td>
+          <td>{{item.upbjj}}</td>
+          <td>{{item.lokasiRak}}</td>
+          <td>{{item.harga}}</td>
+          <td>{{item.qty}}</td>
+          <td>{{item.safety}}</td>
+          <td :class="statusClass(item)">{{statusText(item)}}</td>
+          <td v-html="item.catatanHTML"></td>
+          <td>
+            <button class="edit" @click="editItem(item)">Edit</button>
+            <button class="delete" @click="deleteItem(item)">Hapus</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- Modal Form -->
+    <div v-if="showForm" class="modal-bg">
+      <div class="modal-box">
+        <h3>{{mode==='add'?'Tambah Buku':'Edit Buku'}}</h3>
+
+        <label>Kode</label>
+        <input v-model="form.kode">
+
+        <label>Judul</label>
+        <input v-model="form.judul">
+
+        <label>Kategori</label>
+        <select v-model="form.kategori">
+          <option v-for="k in kategoriList" :value="k">{{k}}</option>
+        </select>
+
+        <label>UPBJJ</label>
+        <select v-model="form.upbjj">
+          <option v-for="u in upbjjList" :value="u">{{u}}</option>
+        </select>
+
+        <label>Lokasi Rak</label>
+        <input v-model="form.lokasiRak">
+
+        <label>Harga</label>
+        <input type="number" v-model.number="form.harga">
+
+        <label>Qty</label>
+        <input type="number" v-model.number="form.qty">
+
+        <label>Safety</label>
+        <input type="number" v-model.number="form.safety">
+
+        <label>Catatan HTML</label>
+        <textarea v-model="form.catatanHTML"></textarea>
+
+        <div style="text-align:right;">
+          <button class="btn-primary" @click="saveItem">Simpan</button>
+          <button class="delete" @click="showForm=false">Batal</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  `
+};
+
+/* ====================================================
+   COMPONENT ORDER — Form + Riwayat
+==================================================== */
+const OrderForm = {
+  data() {
+    return {
+      orders: [],
+      editIndex: null,
+      form: {
+        id: "",
+        nama: "",
+        qty: null,
+        pemesan: "",
+        tanggal: "",
+        catatan: ""
+      }
+    };
+  },
+  mounted() {
+    const saved = localStorage.getItem("orders");
+    if (saved) this.orders = JSON.parse(saved);
+  },
+  methods: {
+    resetForm() {
+      this.form = { id:"", nama:"", qty:null, pemesan:"", tanggal:"", catatan:"" };
+      this.editIndex = null;
+    },
+    saveOrder() {
+      if (!this.form.nama || !this.form.qty || !this.form.pemesan || !this.form.tanggal) {
+        alert("Isi semua field wajib!");
+        return;
+      }
+      if (this.editIndex === null) {
+        this.form.id = "ORD-" + Date.now();
+        this.orders.push({...this.form});
+      } else {
+        this.orders[this.editIndex] = {...this.form};
+      }
+      localStorage.setItem("orders", JSON.stringify(this.orders));
+      this.resetForm();
+    },
+    editOrder(i) {
+      this.editIndex = i;
+      this.form = {...this.orders[i]};
+    },
+    deleteOrder(i) {
+      if (confirm("Yakin ingin menghapus order ini?")) {
+        this.orders.splice(i,1);
+        localStorage.setItem("orders", JSON.stringify(this.orders));
+        this.resetForm();
+      }
+    },
+    cancelEdit() {
+      this.resetForm();
+    }
+  },
+  template: `
+  <div class="order-container">
+    <form @submit.prevent="saveOrder" class="order-form">
+
+      <div class="row">
+        <label>Nama Item:</label>
+        <input v-model="form.nama" type="text" placeholder="Contoh: Modul Pemrograman" required/>
+      </div>
+
+      <div class="row">
+        <label>Jumlah:</label>
+        <input v-model.number="form.qty" type="number" min="1" placeholder="0" required/>
+      </div>
+
+      <div class="row">
+        <label>Pemesan / Unit:</label>
+        <input v-model="form.pemesan" type="text" placeholder="UPBJJ / Fakultas / Instansi" required/>
+      </div>
+
+      <div class="row">
+        <label>Tanggal:</label>
+        <input v-model="form.tanggal" type="date" required/>
+      </div>
+
+      <div class="row">
+        <label>Catatan:</label>
+        <textarea v-model="form.catatan" placeholder="Keterangan tambahan"></textarea>
+      </div>
+
+      <div class="btn-group">
+        <button type="submit" class="btn-save">
+          {{ editIndex === null ? 'Simpan Order' : 'Update Order' }}
+        </button>
+        <button v-if="editIndex !== null" type="button" @click="cancelEdit" class="btn-cancel">
+          Cancel
+        </button>
+      </div>
+    </form>
+
+    <h3>📑 Data Order Tersimpan</h3>
+    <table class="order-table" v-if="orders.length > 0">
+      <thead>
+        <tr>
+          <th>No</th>
+          <th>Item</th>
+          <th>Qty</th>
+          <th>Pemesan</th>
+          <th>Tanggal</th>
+          <th>Catatan</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="(item,i) in orders" :key="item.id">
+          <td>{{i+1}}</td>
+          <td>{{item.nama}}</td>
+          <td>{{item.qty}}</td>
+          <td>{{item.pemesan}}</td>
+          <td>{{item.tanggal}}</td>
+          <td>{{item.catatan}}</td>
+          <td>
+            <button @click="editOrder(i)" class="btn-edit">Edit</button>
+            <button @click="deleteOrder(i)" class="btn-del">Hapus</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <div v-else style="margin-top:20px;"><i>Belum ada order tersimpan...</i></div>
+  </div>
+  `
+};
+
+
+/* ====================================================
+   ROOT APP
+==================================================== */
+const app = Vue.createApp({
+  components:{
+  "stock-table":StockTable,
+  "tracking-do":TrackingDO,
+  "order-form":OrderForm
+  },
+
+  data(){
+    return{
+      tab:"stok",
+
+      // metadata stok
+      upbjjList:[],
+      kategoriList:[],
+      stokData:[],
+
+      // dummy data tracking agar tidak kosong
+      trackingData:[
+        {
+          do:"DO-00123",
+          info:{
+            nim:"123456789",
+            nama:"Budi Santoso",
+            status:"Delivered",
+            ekspedisi:"JNE",
+            tanggalKirim:"2025-01-12",
+            paket:"PAKET 1",
+            total:"Rp 250.000",
+            perjalanan:[
+              {waktu:"10:00",keterangan:"Diambil Kurir"},
+              {waktu:"17:15",keterangan:"Tiba di tujuan"},
+            ]
+          }
+        },
+        {
+          do:"DO-00124",
+          info:{
+            nim:"987654321",
+            nama:"Siti Aminah",
+            status:"On Process",
+            ekspedisi:"SiCepat",
+            tanggalKirim:"2025-01-13",
+            paket:"PAKET 2",
+            total:"Rp 200.000",
+            perjalanan:[
+              {waktu:"09:00",keterangan:"Permintaan pick-up"},
+              {waktu:"14:20",keterangan:"Menuju Gudang utama"},
+            ]
+          }
+        }
+      ]
+    }
+  },
+
+  mounted(){
+    // cek localstorage
+    const saved = localStorage.getItem("stokData");
+    if(saved){
+      this.stokData = JSON.parse(saved);
+      this.loadMeta();
+      return;
+    }
+
+    // load JSON
+    fetch("data/dataBahanAjar.json")
+      .then(res=>res.json())
+      .then(json=>{
+        this.upbjjList=json.upbjjList;
+        this.kategoriList=json.kategoriList;
+        this.stokData=json.stok;
+        this.saveLocal(this.stokData);
+      });
+  },
+
+  methods:{
+    saveLocal(data){
+      localStorage.setItem("stokData",JSON.stringify(data));
+      this.stokData=[...data];
+    },
+    loadMeta(){
+      fetch("data/dataBahanAjar.json")
+        .then(res=>res.json())
+        .then(json=>{
+          this.upbjjList=json.upbjjList;
+          this.kategoriList=json.kategoriList;
+        });
+    }
+  }
+});
+
+app.mount("#app");
+</script>
+
+</body>
+</html>
+
+
